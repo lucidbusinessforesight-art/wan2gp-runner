@@ -1,0 +1,15 @@
+# Wan2GP est cloné à l'exécution par install-wan2gp.sh — on ne vendore pas
+# les ~2 300 fichiers du projet amont dans ce dépôt.
+Wan2GP/
+
+# Environnements virtuels créés par l'installeur
+env_venv/
+env_uv/
+.venv/
+venv/
+
+# Poids de modèles / sorties éventuelles
+*.safetensors
+*.ckpt
+*.pth
+outputs/
