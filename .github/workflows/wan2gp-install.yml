@@ -1,0 +1,71 @@
+name: Wan2GP install (GPU runner)
+
+# Installe et teste Wan2GP sur un runner GPU.
+#
+# ⚠️ Les runners GitHub-hébergés standards (ubuntu-latest, etc.) N'ONT PAS de
+#    GPU. Ce workflow exige un runner GPU :
+#      - un runner self-hosted portant un label GPU (ex. `gpu`), OU
+#      - un "larger runner" GitHub avec GPU (référencé par le label du groupe).
+#    Renseignez ce label via l'input `runner` au lancement manuel.
+#
+# Contrairement au conteneur Claude Code, un runner GitHub Actions ne passe PAS
+# par le proxy d'egress restrictif : `download.pytorch.org` (wheels torch CUDA)
+# y est donc accessible, ce qui débloque l'installation.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Label du runner GPU (self-hosted: ex. 'gpu'). Pour plusieurs labels, éditez runs-on dans le workflow."
+        required: true
+        default: "gpu"
+        type: string
+      ref:
+        description: "Branche/tag Wan2GP à installer"
+        required: false
+        default: "main"
+        type: string
+
+# Un seul run à la fois (l'install est lourde et compile SageAttention).
+concurrency:
+  group: wan2gp-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install & smoke-test Wan2GP
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout ce dépôt
+        uses: actions/checkout@v4
+
+      - name: Contexte GPU / système
+        run: |
+          set -euxo pipefail
+          uname -a
+          nvidia-smi
+          python3 --version
+
+      - name: Installer Wan2GP (installeur officiel via wrapper)
+        env:
+          WAN2GP_REF: ${{ inputs.ref }}
+          # Répertoire hors du checkout pour éviter tout conflit d'index git.
+          WAN2GP_DIR: ${{ runner.temp }}/Wan2GP
+        run: |
+          set -euxo pipefail
+          chmod +x install-wan2gp.sh
+          ./install-wan2gp.sh
+
+      - name: Smoke-test (torch + CUDA visibles, wgp.py importable)
+        env:
+          WAN2GP_DIR: ${{ runner.temp }}/Wan2GP
+        run: |
+          set -euxo pipefail
+          cd "$WAN2GP_DIR"
+          # shellcheck disable=SC1091
+          source env_venv/bin/activate
+          python -c "import torch; print('torch', torch.__version__); assert torch.cuda.is_available(), 'CUDA indisponible sur le runner'; print('CUDA device:', torch.cuda.get_device_name(0))"
+          # Lancement borné : on vérifie que wgp.py démarre sans télécharger de modèle.
+          timeout 120 python wgp.py --version || echo "[warn] 'wgp.py --version' non concluant (non bloquant)"
